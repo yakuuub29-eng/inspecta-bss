@@ -409,6 +409,7 @@ select.fi{-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csv
   .tb-r{gap:4px}
   .tb-user{display:none}
   .role-badge-tb{display:none}
+  .tb-logo{display:none}
   .notif-btn{width:30px;height:30px;font-size:13px}
   .tbtn{padding:6px 9px;font-size:11px}
   .tbtn-icon{padding:6px 8px}
@@ -752,6 +753,18 @@ tr:last-child td{border-bottom:none}
 .sidebar .sbi{padding:8px 12px;font-size:13.5px}
 .sidebar .sb-sec{padding:16px 18px 6px}
 @media(prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+
+/* Filter jobsite di topbar: tidak boleh menimpa judul/tombol di layar kecil */
+#jobsite-filter{font-size:11px;padding:4px 6px;width:auto;max-width:110px;flex-shrink:0;height:30px}
+.tb-r{flex-shrink:0}
+.tb-l{min-width:0;flex:1 1 auto;overflow:hidden}
+@media(max-width:700px){
+  #jobsite-filter{max-width:84px;padding:3px 4px;font-size:10.5px}
+  .role-badge-tb{display:none}
+  .tb-sub{max-width:110px}
+  .tb-r{gap:3px}
+  .tbtn-out{padding:6px 8px}
+}
 </style>
 <!-- SheetJS untuk export Excel -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -801,7 +814,7 @@ tr:last-child td{border-bottom:none}
       <div><div class="tb-title">INSPECTA</div><div class="tb-sub"><span class="ldot"></span><span id="fb-status">⏳ Menghubungkan...</span></div></div>
     </div>
     <div class="tb-r">
-      <select class="fsel" id="jobsite-filter" onchange="setJobsiteFilter(this.value)" title="Filter jobsite untuk seluruh dashboard" style="font-size:11px;padding:4px 6px"><option value="all">Semua Jobsite</option><option value="MSJ">MSJ</option><option value="TD">TD</option><option value="none">Belum diisi</option></select>
+      <select class="fsel" id="jobsite-filter" onchange="setJobsiteFilter(this.value)" title="Filter jobsite untuk seluruh dashboard"><option value="all">Semua</option><option value="MSJ">MSJ</option><option value="TD">TD</option><option value="none">Kosong</option></select>
       <span class="tb-user" id="cur-user-name">Administrator</span>
       <span class="role-badge-tb" id="role-badge-topbar">Administrator</span>
       <div class="notif-btn" onclick="toggleNotif()" id="notif-btn" title="Notifikasi">🔔<div class="notif-dot" id="notif-dot"></div></div>
@@ -6992,6 +7005,30 @@ RXH.build=function(m){
     sR.charts.push({file:file,c1:c1,c2:c2,r1:r1,r2:r1+hRows});
   }
   var r0=8,sh={b:1,sz:9,color:'FFFFFF',fill:P.ink2,h:'center',wrap:1,border:'all',bcolor:P.ink};
+
+  // ═══ TOP 3 TEMUAN BERULANG / TERTINGGI (kategori & area) ═══
+  function top3(titleTxt,head,keyOf,colRng){
+    var cnt={};rows.forEach(function(x){var k=keyOf(x);if(k&&k!=='-')cnt[k]=(cnt[k]||0)+1;});
+    var ks=Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a]||a.localeCompare(b);}).slice(0,3);
+    sR.merge(r0,2,r0,LC,titleTxt,band);sR.rowH[r0]=21;
+    sR.put(r0+1,2,'#',sh);sR.merge(r0+1,3,r0+1,7,head,sh);
+    ['JUMLAH','% DARI TOTAL','CLOSED','OPEN'].forEach(function(h,i){sR.put(r0+1,8+i,h,sh);});sR.rowH[r0+1]=22;
+    if(!ks.length){sR.merge(r0+2,2,r0+2,LC,'Belum ada data klasifikasi pada periode ini (diisi pengawas lewat form Hazard Report).',{i:1,sz:10,color:P.muted,h:'left',indent:1,border:'all',fill:'FFFFFF'});sR.rowH[r0+2]=22;r0+=4;return;}
+    ks.forEach(function(k,i){
+      var rr=r0+2+i,z=i===0?'FEF3C7':((i%2)?P.zebra:'FFFFFF'),b={border:'all',fill:z,v:'center'},c=Object.assign({h:'center'},b);
+      var cl=rows.filter(function(x){return keyOf(x)===k&&x.status==='Closed';}).length;
+      sR.put(rr,2,i+1,Object.assign({b:1,sz:12},c));
+      sR.merge(rr,3,rr,7,k,Object.assign({h:'left',indent:1,wrap:1,b:i===0},b));
+      sR.set(rr,8,{v:cnt[k],f:'COUNTIFS('+rngD(colRng)+',$C'+rr+')',s:T(Object.assign({b:1,sz:12},c))});
+      sR.set(rr,9,{v:total?cnt[k]/total:'',f:'IF($B$6=0,"",H'+rr+'/$B$6)',s:T(Object.assign({fmt:'0%'},c))});
+      sR.set(rr,10,{v:cl,f:'COUNTIFS('+rngD(colRng)+',$C'+rr+','+rngD('P')+',"Closed")',s:T(c)});
+      sR.set(rr,11,{v:cnt[k]-cl,f:'H'+rr+'-J'+rr,s:T(c)});
+      sR.rowH[rr]=Math.max(26,Math.ceil(k.length/62)*15+8);
+    });
+    r0+=2+ks.length+1;
+  }
+  top3('TOP 3 TEMUAN BERULANG — KATEGORI (KTA / TTA)','KATEGORI TEMUAN',function(x){return x.hzKat;},'T');
+  top3('TOP 3 AREA DENGAN TEMUAN TERBANYAK','AREA TEMUAN',function(x){return x.hzArea;},'U');
 
   // — per departemen —
   sR.merge(r0,2,r0,LC,'PER DEPARTEMEN',band);sR.rowH[r0]=21;
