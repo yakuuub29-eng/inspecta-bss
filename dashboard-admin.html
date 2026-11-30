@@ -6364,6 +6364,7 @@ RXSheet.prototype.xml=function(drawingRid){
     +'<sheetPr>'+(this.tab?'<tabColor rgb="FF'+this.tab+'"/>':'')+'<pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="'+dim+'"/>'
     +'<sheetViews><sheetView showGridLines="0"'+(this.selected?' tabSelected="1"':'')+' workbookViewId="0">'+pane+'</sheetView></sheetViews>'
     +'<sheetFormatPr defaultRowHeight="15"/>'+cols+'<sheetData>'+sd+'</sheetData>'
+    +(this.autoFilter?'<autoFilter ref="'+this.autoFilter+'"/>':'')
     +(this.merges.length?'<mergeCells count="'+this.merges.length+'">'+this.merges.map(function(m){return '<mergeCell ref="'+m+'"/>';}).join('')+'</mergeCells>':'')
     +cf+'<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
     +'<pageSetup paperSize="9" orientation="'+(this.landscape?'landscape':'portrait')+'" fitToHeight="0"/>'
@@ -6594,7 +6595,7 @@ RX.build=function(model){
 };
 // ── rakit paket .xlsx (dipakai export Resume & export Hazard) ──
 RX.pack=function(sheets,chartList,media,st,activeTab){
-  var files={},ct='',wbSheets='',wbRels='';
+  var files={},ct='',wbSheets='',wbRels='',dnames='';
   var imgRelCounter=0;
   sheets.forEach(function(sh,i){
     var n=i+1,rid=null;
@@ -6609,13 +6610,14 @@ RX.pack=function(sheets,chartList,media,st,activeTab){
     files['xl/worksheets/sheet'+n+'.xml']=sh.xml(rid);
     ct+='<Override PartName="/xl/worksheets/sheet'+n+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
     wbSheets+='<sheet name="'+sh.name+'" sheetId="'+n+'" r:id="rId'+n+'"/>';
+    if(sh.autoFilter){var afp=sh.autoFilter.split(':').map(function(a){return a.replace(/([A-Z]+)(\d+)/,'$$$1$$$2');});dnames+='<definedName name="_xlnm._FilterDatabase" localSheetId="'+i+'" hidden="1">'+sh.name+'!'+afp.join(':')+'</definedName>';}
     wbRels+='<Relationship Id="rId'+n+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+n+'.xml"/>';
   });
   chartList.forEach(function(c){files['xl/charts/'+c.file]=c.xml;ct+='<Override PartName="/xl/charts/'+c.file+'" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>';});
   var bin={};media.forEach(function(m){bin['xl/media/'+m.file]=m.bytes;});
   wbRels+='<Relationship Id="rId'+(sheets.length+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>';
   files['xl/styles.xml']=st.xml();
-  files['xl/workbook.xml']='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView activeTab="'+(activeTab||0)+'"/></bookViews><sheets>'+wbSheets+'</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>';
+  files['xl/workbook.xml']='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView activeTab="'+(activeTab||0)+'"/></bookViews><sheets>'+wbSheets+'</sheets>'+(dnames?'<definedNames>'+dnames+'</definedNames>':'')+'<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>';
   files['xl/_rels/workbook.xml.rels']='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+wbRels+'</Relationships>';
   files['_rels/.rels']='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>';
   files['[Content_Types].xml']='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+ct+'</Types>';
@@ -6921,8 +6923,8 @@ RXH.img=function(dataUrl,maxW,maxH){
 RXH.build=function(m){
   var P=RX.PAL,st=new RXStyles(),T=function(x){return st.get(x);};
   var fmtD='dd/mm/yyyy',MON=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-  var sR=new RXSheet('RINGKASAN',st),sD=new RXSheet('DATA',st);
-  sR.tab=P.ink;sR.selected=true;sD.tab=P.amber;
+  var sR=new RXSheet('RINGKASAN',st),sD=new RXSheet('LAPORAN',st);
+  sR.tab=P.ink;sD.selected=true;sD.tab='4FAF5A';
   var hdr={b:1,sz:10,color:'FFFFFF',fill:P.ink,h:'center',wrap:1,border:'all',bcolor:P.ink2};
   var title={b:1,sz:15,color:P.amber,fill:P.ink,h:'left',indent:1};
   var sub={i:1,sz:9,color:P.muted,fill:P.soft,h:'left',indent:1};
@@ -6932,46 +6934,61 @@ RXH.build=function(m){
   var pr=0;function prio(n){var v=pr+1;pr+=(n||1);return v;}
   function shortRange(ds){var a=ds[0],b=ds[ds.length-1];return a.getDate()+(a.getMonth()!==b.getMonth()?' '+MON[a.getMonth()]:'')+(ds.length>1?' – '+b.getDate():'')+' '+MON[b.getMonth()]+' '+b.getFullYear();}
 
-  // ═══ DATA ═══
-  // kolom: B NO · C TANGGAL · D JAM · E WEEK · F NO.LAPORAN · G JENIS · H PELAPOR · I DEPT · J LOKASI · K SEVERITY · L DESKRIPSI · M TINDAKAN · N PIC · O DUE · P STATUS · Q JML FOTO · R FOTO
-  var W=[2,5,12.5,7,9,25,11,18,11,22,10,46,34,14,12.5,15,8,34,10,36,30];
+  // ═══ LAPORAN (format Hazard Report / Green Card, dengan filter di setiap kolom) ═══
+  // A No · B Job Site · C Category · D Status · E Tanggal · F KTA/TTA · G Temuan · H Saran Perbaikan · I Pelapor · J NRP · K Dept · L PIC Closing
+  // M Dokumentasi Temuan · N Dokumentasi Perbaikan · (tambahan) O Kategori · P Area Temuan · Q Detail Lokasi · R Jenis Laporan · S Week · T No. Laporan · U Due Date
+  var JS_NAME={MSJ:'Mahakam Sumber Jaya',TD:'TD'};
+  function catLabel(s){return s==='Low'?'C (Low Risk)':s==='Medium'?'B (Medium Risk)':s==='High'?'A (High Risk)':(s==='Critical'||s==='Extreme')?'AA (Extreme Risk)':'-';}
+  rows.forEach(function(x){x.cat=catLabel(x.sev);});
+  var LM={E:'S',F:'T',G:'R',H:'I',I:'K',K:'C',N:'L',P:'D',S:'F',T:'O',U:'P'};
+  var GR='4FAF5A',GL='E2EFDA',GB='3F3F3F';
+  var W=[5,20,16,15,19,9,46,40,20,11,12,13,30,30,34,30,22,16,8,28,12];
   W.forEach(function(w,i){sD.width(i+1,i+1,w);});
-  sD.merge(2,2,3,21,m.title,title);sD.rowH[2]=20;sD.rowH[3]=20;
-  ['NO','TANGGAL','JAM','WEEK','NO. LAPORAN','JENIS','PELAPOR','DEPT','LOKASI','SEVERITY','DESKRIPSI TEMUAN','TINDAKAN / PERBAIKAN','PIC','DUE DATE','STATUS','JML FOTO','FOTO','KTA / TTA','KATEGORI','AREA TEMUAN'].forEach(function(h,i){sD.put(4,2+i,h,hdr);});
-  sD.rowH[4]=24;sD.freezeRow=4;
-  var media=[],BW=212,BH=150,COLPX=243;
-  rows.forEach(function(row,i){
-    var r=5+i,z=(i%2)?P.zebra:'FFFFFF',base={border:'all',fill:z,sz:10,v:'center'};
-    var c=Object.assign({h:'center'},base),l=Object.assign({h:'left',indent:1,wrap:1},base);
-    sD.set(r,2,{v:i+1,f:i===0?null:('B'+(r-1)+'+1'),s:T(c)});
-    sD.put(r,3,RX.serial(row.date),Object.assign({fmt:fmtD},c));
-    sD.put(r,4,row.time||'',c);sD.put(r,5,'WEEK'+row.week,c);sD.put(r,6,row.no||'-',Object.assign({},l,{sz:9}));
-    sD.put(r,7,row.jenis,c);sD.put(r,8,row.pelapor||'-',l);sD.put(r,9,row.dept,c);sD.put(r,10,row.lokasi||'-',l);
-    sD.put(r,11,row.sev||'-',Object.assign({b:1},c));
-    sD.put(r,12,row.desc||'-',l);sD.put(r,13,row.action||'-',l);sD.put(r,14,row.pic||'-',c);
-    if(row.due)sD.put(r,15,RX.serial(row.due),Object.assign({fmt:fmtD},c));else sD.put(r,15,'-',c);
-    sD.put(r,16,row.status,Object.assign({b:1},c));
-    sD.put(r,17,row.nFoto||0,c);
-    sD.blank(r,18,c);
-    sD.put(r,19,row.hzJenis||'-',Object.assign({b:1},c));sD.put(r,20,row.hzKat||'-',l);sD.put(r,21,row.hzArea||'-',l);
-    var textH=Math.max(Math.ceil(String(row.desc||'').length/52),Math.ceil(String(row.action||'').length/38),1)*14+8;
-    var im=row.img,imgH=0;
-    if(im){
-      var k=Math.min(BW/im.w,BH/im.h),pw=Math.round(im.w*k),ph=Math.round(im.h*k);imgH=ph+12;
-      var fn='img'+(media.length+1)+'.jpeg';media.push({file:fn,bytes:im.bytes});
-      var rowPx=Math.max(imgH,Math.round(textH/0.75),34);
-      sD.rowH[r]=Math.round(rowPx*0.75);
-      sD.pics.push({file:fn,col:17,row:r-1,dx:Math.round((COLPX-pw)/2*RX.EMU),dy:Math.round((rowPx-ph)/2*RX.EMU),cx:pw*RX.EMU,cy:ph*RX.EMU,descr:'Foto '+(row.no||'')});
-    }else sD.rowH[r]=Math.max(26,textH);
-  });
-  var lastD=4+Math.max(rows.length,1);
-  if(rows.length){
-    sD.cf.push({sqref:'K5:K'+lastD,p0:prio(4),rules:[
-      {f:'OR(K5="Critical",K5="Extreme")',dxf:dxD,stop:1},{f:'K5="High"',dxf:dxR,stop:1},{f:'K5="Medium"',dxf:dxA,stop:1},{f:'K5="Low"',dxf:dxG}]});
-    sD.cf.push({sqref:'P5:P'+lastD,p0:prio(3),rules:[
-      {f:'P5="Closed"',dxf:dxG,stop:1},{f:'OR(P5="Overdue",P5="Open")',dxf:dxR,stop:1},{f:'P5<>""',dxf:dxA}]});
+  sD.merge(1,1,1,14,'LAPORAN HAZARD REPORT / GREEN CARD',{b:1,sz:14,color:'FFFFFF',fill:GR,h:'center',v:'center'});sD.rowH[1]=28;
+  var HD=['No','Job Site','Category','Status','Tanggal','KTA/TTA','Temuan KTA/TTA','Saran Perbaikan','Pelapor','NRP','Dept','PIC Closing','Dokumentasi Temuan','Dokumentasi Perbaikan','Kategori','Area Temuan','Detail Lokasi','Jenis Laporan','Week','No. Laporan','Due Date'];
+  HD.forEach(function(h,i){sD.put(2,1+i,h,{b:1,sz:10,color:i<14?'000000':'FFFFFF',fill:i<14?GR:'6B7280',h:'center',v:'center',wrap:1,border:'all',bcolor:GB});});
+  sD.rowH[2]=30;sD.freezeRow=2;
+  var media=[],BW=205,BH=140,COLPX=215;
+  var fmtDT='dd/mm/yyyy hh:mm:ss';
+  function addPic(row,col,rowIdx,im,rowPx,tag){
+    var k=Math.min(BW/im.w,BH/im.h),pw=Math.round(im.w*k),ph=Math.round(im.h*k);
+    var fn='img'+(media.length+1)+'.jpeg';media.push({file:fn,bytes:im.bytes});
+    sD.pics.push({file:fn,col:col,row:rowIdx-1,dx:Math.round((COLPX-pw)/2*RX.EMU),dy:Math.round((rowPx-ph)/2*RX.EMU),cx:pw*RX.EMU,cy:ph*RX.EMU,descr:tag+' '+(row.no||'')});
+    return ph;
   }
-  var rngD=function(col){return 'DATA!$'+col+'$5:$'+col+'$'+Math.max(lastD,5);};
+  rows.forEach(function(row,i){
+    var r=3+i,base={border:'all',bcolor:GB,fill:GL,sz:10,v:'center'};
+    var c=Object.assign({h:'center'},base),l=Object.assign({h:'left',indent:1,wrap:1},base);
+    sD.set(r,1,{v:i+1,f:i===0?null:('A'+(r-1)+'+1'),s:T(c)});
+    sD.put(r,2,JS_NAME[row.jobsite]||row.jobsite||'-',c);
+    sD.put(r,3,row.cat,Object.assign({b:1},c));
+    sD.put(r,4,row.status==='Closed'?'CLOSE':'OPEN',Object.assign({b:1},c));
+    var hm=String(row.time||'00:00').split(':');
+    sD.put(r,5,RX.serial(row.date)+((+hm[0]||0)*60+(+hm[1]||0))/1440,Object.assign({fmt:fmtDT},c));
+    sD.put(r,6,row.hzJenis||'-',c);
+    sD.put(r,7,row.desc||'-',l);sD.put(r,8,row.action||'-',l);
+    sD.put(r,9,row.pelapor||'-',l);sD.put(r,10,row.nrp||'-',c);sD.put(r,11,row.dept,c);sD.put(r,12,row.pic||'-',c);
+    sD.blank(r,13,c);sD.blank(r,14,c);
+    sD.put(r,15,row.hzKat||'-',l);sD.put(r,16,row.hzArea||'-',l);sD.put(r,17,row.locDetail||'-',l);
+    sD.put(r,18,row.jenis,c);sD.put(r,19,'WEEK'+row.week,c);sD.put(r,20,row.no||'-',Object.assign({},l,{sz:9}));
+    if(row.due)sD.put(r,21,RX.serial(row.due),Object.assign({fmt:'dd/mm/yyyy'},c));else sD.put(r,21,'-',c);
+    var textH=Math.max(Math.ceil(String(row.desc||'').length/50),Math.ceil(String(row.action||'').length/42),Math.ceil(String(row.hzKat||'').length/36),1)*14+10;
+    var rowPx=Math.max(Math.round(textH/0.75),38),need=rowPx;
+    if(row.img)need=Math.max(need,Math.round(row.img.h*Math.min(BW/row.img.w,BH/row.img.h))+14);
+    if(row.imgAfter)need=Math.max(need,Math.round(row.imgAfter.h*Math.min(BW/row.imgAfter.w,BH/row.imgAfter.h))+14);
+    sD.rowH[r]=Math.round(need*0.75);
+    if(row.img)addPic(row,12,r,row.img,need,'Temuan');
+    if(row.imgAfter)addPic(row,13,r,row.imgAfter,need,'Perbaikan');
+  });
+  var lastD=2+Math.max(rows.length,1);
+  sD.autoFilter='A2:U'+lastD;
+  if(rows.length){
+    sD.cf.push({sqref:'C3:C'+lastD,p0:prio(4),rules:[
+      {f:'LEFT(C3,2)="AA"',dxf:dxD,stop:1},{f:'LEFT(C3,2)="A "',dxf:dxR,stop:1},{f:'LEFT(C3,2)="B "',dxf:dxA,stop:1},{f:'LEFT(C3,2)="C "',dxf:dxG}]});
+    sD.cf.push({sqref:'D3:D'+lastD,p0:prio(2),rules:[
+      {f:'D3="CLOSE"',dxf:dxG,stop:1},{f:'D3="OPEN"',dxf:dxA}]});
+  }
+  var rngD=function(col){var c=LM[col]||col;return 'LAPORAN!$'+c+'$3:$'+c+'$'+Math.max(lastD,3);};
 
   // ═══ RINGKASAN ═══
   sR.width(1,1,2);sR.width(2,2,22);sR.width(3,11,11.5);
@@ -6979,13 +6996,13 @@ RXH.build=function(m){
   sR.merge(2,2,2,LC,m.title,title);sR.rowH[2]=26;
   sR.merge(3,2,3,LC,'Periode '+m.monthLabel+'  ·  Jenis: '+TL.join(', ')+'  ·  Minggu pelaporan Sabtu–Jumat  ·  Status dari CAPA (belum ada CAPA dihitung Open)',sub);sR.rowH[3]=18;
   var total=rows.length,closed=rows.filter(function(x){return x.status==='Closed';}).length,open=total-closed;
-  var severe=rows.filter(function(x){return x.sev==='High'||x.sev==='Critical'||x.sev==='Extreme';}).length;
+  var severe=rows.filter(function(x){return x.cat==='A (High Risk)'||x.cat==='AA (Extreme Risk)';}).length;
   var kp=[
     ['TOTAL LAPORAN',total,'COUNTA('+rngD('F')+')',null],
     ['OPEN / BELUM CLOSE',open,'B6-F6',null],
-    ['CLOSED',closed,'COUNTIF('+rngD('P')+',"Closed")',null],
+    ['CLOSED',closed,'COUNTIF('+rngD('P')+',"CLOSE")',null],
     ['% CLOSED',total?closed/total:'','IF(B6=0,"",F6/B6)','0%'],
-    ['SEVERITY HIGH / CRITICAL',severe,'COUNTIF('+rngD('K')+',"High")+COUNTIF('+rngD('K')+',"Critical")+COUNTIF('+rngD('K')+',"Extreme")',null]];
+    ['LEVEL A / AA (HIGH–EXTREME)',severe,'COUNTIF('+rngD('K')+',"A (High Risk)")+COUNTIF('+rngD('K')+',"AA (Extreme Risk)")',null]];
   // 5 kartu KPI, tiap kartu 2 kolom: B-C... (B lebih lebar) → pakai pasangan B:C, D:E, F:G, H:I, J:K
   var pairs=[[2,3],[4,5],[6,7],[8,9],[10,11]];
   kp.forEach(function(k,i){
@@ -7021,7 +7038,7 @@ RXH.build=function(m){
       sR.merge(rr,3,rr,7,k,Object.assign({h:'left',indent:1,wrap:1,b:i===0},b));
       sR.set(rr,8,{v:cnt[k],f:'COUNTIFS('+rngD(colRng)+',$C'+rr+')',s:T(Object.assign({b:1,sz:12},c))});
       sR.set(rr,9,{v:total?cnt[k]/total:'',f:'IF($B$6=0,"",H'+rr+'/$B$6)',s:T(Object.assign({fmt:'0%'},c))});
-      sR.set(rr,10,{v:cl,f:'COUNTIFS('+rngD(colRng)+',$C'+rr+','+rngD('P')+',"Closed")',s:T(c)});
+      sR.set(rr,10,{v:cl,f:'COUNTIFS('+rngD(colRng)+',$C'+rr+','+rngD('P')+',"CLOSE")',s:T(c)});
       sR.set(rr,11,{v:cnt[k]-cl,f:'H'+rr+'-J'+rr,s:T(c)});
       sR.rowH[rr]=Math.max(26,Math.ceil(k.length/62)*15+8);
     });
@@ -7047,7 +7064,7 @@ RXH.build=function(m){
     var cl=rows.filter(function(x){return x.dept===d&&x.status==='Closed';}).length;
     sR.set(rr,cT,{v:tot,f:'SUM('+RX.addr(rr,3)+':'+RX.addr(rr,cT-1)+')',s:T(Object.assign({b:1},c))});
     sR.set(rr,cO,{v:tot-cl,f:RX.addr(rr,cT)+'-'+RX.addr(rr,cC),s:T(c)});
-    sR.set(rr,cC,{v:cl,f:'COUNTIFS('+rngD('I')+',$B'+rr+','+rngD('P')+',"Closed")',s:T(c)});
+    sR.set(rr,cC,{v:cl,f:'COUNTIFS('+rngD('I')+',$B'+rr+','+rngD('P')+',"CLOSE")',s:T(c)});
     sR.set(rr,cP,{v:tot?cl/tot:'',f:'IF('+RX.addr(rr,cT)+'=0,"",'+RX.addr(rr,cC)+'/'+RX.addr(rr,cT)+')',s:T(Object.assign({fmt:'0%',b:1},c))});
   });
   var lD=fD+D.length-1,tD=lD+1,tb={b:1,fill:P.soft,border:'all',v:'center',h:'center'};
@@ -7081,7 +7098,7 @@ RXH.build=function(m){
     sR.merge(rr,3,rr,4,shortRange(w.dates),Object.assign({sz:9},c));
     sR.set(rr,5,{v:n,f:'COUNTIFS('+rngD('E')+',$B'+rr+')',s:T(Object.assign({b:1},c))});
     sR.set(rr,6,{v:n-cl,f:'E'+rr+'-G'+rr,s:T(c)});
-    sR.set(rr,7,{v:cl,f:'COUNTIFS('+rngD('E')+',$B'+rr+','+rngD('P')+',"Closed")',s:T(c)});
+    sR.set(rr,7,{v:cl,f:'COUNTIFS('+rngD('E')+',$B'+rr+','+rngD('P')+',"CLOSE")',s:T(c)});
     sR.set(rr,8,{v:n?cl/n:'',f:'IF(E'+rr+'=0,"",G'+rr+'/E'+rr+')',s:T(Object.assign({fmt:'0%',b:1},c))});
   });
   var lW=fW+wk.length-1,tW=lW+1;
@@ -7098,15 +7115,15 @@ RXH.build=function(m){
   r0=tW+1+hRows+2;
 
   // — per severity —
-  sR.merge(r0,2,r0,LC,'PER SEVERITY',band);sR.rowH[r0]=21;
-  ['SEVERITY','JUMLAH','CLOSED','OPEN'].forEach(function(h,i){sR.put(r0+1,2+i,h,sh);});sR.rowH[r0+1]=22;
-  var SV=['Critical','High','Medium','Low'],fS=r0+2;
+  sR.merge(r0,2,r0,LC,'PER CATEGORY (LEVEL BAHAYA)',band);sR.rowH[r0]=21;
+  ['CATEGORY (LEVEL)','JUMLAH','CLOSED','OPEN'].forEach(function(h,i){sR.put(r0+1,2+i,h,sh);});sR.rowH[r0+1]=22;
+  var SV=['AA (Extreme Risk)','A (High Risk)','B (Medium Risk)','C (Low Risk)'],fS=r0+2;
   SV.forEach(function(sv,si){
     var rr=fS+si,z=(si%2)?P.zebra:'FFFFFF',b={border:'all',fill:z,v:'center'},c=Object.assign({h:'center'},b);
-    var n=rows.filter(function(x){return x.sev===sv;}).length,cl=rows.filter(function(x){return x.sev===sv&&x.status==='Closed';}).length;
+    var n=rows.filter(function(x){return x.cat===sv;}).length,cl=rows.filter(function(x){return x.cat===sv&&x.status==='Closed';}).length;
     sR.put(rr,2,sv,Object.assign({h:'left',indent:1,b:1},b));
     sR.set(rr,3,{v:n,f:'COUNTIFS('+rngD('K')+',$B'+rr+')',s:T(Object.assign({b:1},c))});
-    sR.set(rr,4,{v:cl,f:'COUNTIFS('+rngD('K')+',$B'+rr+','+rngD('P')+',"Closed")',s:T(c)});
+    sR.set(rr,4,{v:cl,f:'COUNTIFS('+rngD('K')+',$B'+rr+','+rngD('P')+',"CLOSE")',s:T(c)});
     sR.set(rr,5,{v:n-cl,f:'C'+rr+'-D'+rr,s:T(c)});
   });
   r0=fS+SV.length+2;
@@ -7127,7 +7144,7 @@ RXH.build=function(m){
       var cl=rows.filter(function(x){return keyOf(x)===k&&x.status==='Closed';}).length;
       sR.set(rr,cT,{v:tot,f:'SUM('+RX.addr(rr,3)+':'+RX.addr(rr,cT-1)+')',s:T(Object.assign({b:1},c))});
       sR.set(rr,cO,{v:tot-cl,f:RX.addr(rr,cT)+'-'+RX.addr(rr,cC),s:T(c)});
-      sR.set(rr,cC,{v:cl,f:'COUNTIFS('+rngD(colRng)+',$B'+rr+','+rngD('P')+',"Closed")',s:T(c)});
+      sR.set(rr,cC,{v:cl,f:'COUNTIFS('+rngD(colRng)+',$B'+rr+','+rngD('P')+',"CLOSE")',s:T(c)});
       sR.set(rr,cP,{v:tot?cl/tot:'',f:'IF('+RX.addr(rr,cT)+'=0,"",'+RX.addr(rr,cC)+'/'+RX.addr(rr,cT)+')',s:T(Object.assign({fmt:'0%',b:1},c))});
     });
     var l=f+keys.length-1,t=l+1;
@@ -7152,7 +7169,7 @@ RXH.build=function(m){
   groupSection('PER KATEGORI TEMUAN','KATEGORI','T',kK,byCount(kK),'LAPORAN PER KATEGORI');
   groupSection('PER AREA TEMUAN','AREA','U',kA,byCount(kA),'LAPORAN PER AREA TEMUAN');
   groupSection('PER PIC TINDAK LANJUT','PIC','N',kC,byCount(kC),'LAPORAN PER PIC');
-  var files=RX.pack([sR,sD],chartList,media,st,0);
+  var files=RX.pack([sD,sR],chartList,media,st,0);
   return files;
 };
 
@@ -7212,7 +7229,7 @@ function rxhRunOne(){
     var d=new Date(r.timestamp),c=capas['CAPA-'+r.id];
     var due=c&&c.dueDate?new Date(c.dueDate+'T00:00:00'):null;if(due&&isNaN(due))due=null;
     return {_r:r,date:new Date(d.getFullYear(),d.getMonth(),d.getDate()),time:pad(d.getHours())+':'+pad(d.getMinutes()),week:weekOf(d),
-      no:r.noTemuan||r.id,jenis:RXH.TYPES[r.type],pelapor:r.userName||'-',dept:rxDeptLabel(rxDeptKey(r)),lokasi:r.location||'-',
+      jobsite:r.jobsite||'',nrp:r.userId||'',locDetail:r.locDetail||'',imgAfter:null,no:r.noTemuan||r.id,jenis:RXH.TYPES[r.type],pelapor:r.userName||'-',dept:rxDeptLabel(rxDeptKey(r)),lokasi:r.location||'-',
       sev:r.severity||'-',desc:r.notes||'',action:(c&&c.action)||r.action||'',pic:(c&&c.pic)||(r.capa&&r.capa.pic)||'(belum ada PIC)',due:due,
       hzJenis:r.hzJenis||'',hzKat:r.hzKategori||'',hzArea:r.hzArea||'',status:c?(c.status==='Waiting Verification'?'Waiting Verification':c.status):'Open',nFoto:(r.photos&&r.photos.length)||r.photoCount||0,img:null};
   });
@@ -7241,8 +7258,20 @@ function rxhRunOne(){
     function withPhotos(ph){
       var p=(ph&&ph.length)?ph[0]:null;
       if(ph&&ph.length)row.nFoto=ph.length;
-      if(!p){setTimeout(step,0);return;}
-      RXH.img(p,640,480).then(function(im){row.img=im;setTimeout(step,0);});
+      if(!p){afterPhoto(row,r,function(){setTimeout(step,0);});return;}
+      RXH.img(p,640,480).then(function(im){row.img=im;afterPhoto(row,r,function(){setTimeout(step,0);});});
+    }
+    // Foto perbaikan (sesudah) dari CAPA yang sudah ditutup: lokal, atau diambil dari capaMedia di Firebase.
+    function afterPhoto(row,r,cb){
+      var c=capas['CAPA-'+r.id];
+      if(!c||c.status!=='Closed')return cb();
+      function conv(v){if(v&&String(v).indexOf('data:image')===0)RXH.img(v,640,480).then(function(im){row.imgAfter=im;cb();});else cb();}
+      var loc=c.evAfter||(c.evidence&&c.evidence.after&&c.evidence.after[0]&&c.evidence.after[0].data);
+      if(loc&&String(loc).indexOf('data:')===0)return conv(loc);
+      if(typeof FB_OK!=='undefined'&&FB_OK&&fbdb){
+        var done=false,t=setTimeout(function(){if(!done){done=true;cb();}},5000);
+        fbdb.ref('capaMedia/CAPA-'+r.id).once('value').then(function(s){if(done)return;done=true;clearTimeout(t);var m=s.val()||{};conv(m.evAfter);}).catch(function(){if(!done){done=true;clearTimeout(t);cb();}});
+      }else cb();
     }
     if(r.photos&&r.photos.length)withPhotos(r.photos);
     else if(r.mediaSplit)loadMedia(r.id,function(mm){withPhotos(mm&&mm.photos);});
