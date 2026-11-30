@@ -7262,12 +7262,12 @@ function rxhRunOne(){
   var model={title:'RESUME HAZARD REPORT '+label+' SITE '+site,site:site,monthLabel:MN[m]+' '+y,types:types,weeks:weeks,depts:depts,rows:rows};
   RXH_BUSY=true;WK_PDF_CANCEL=false;
   function finish(){
-    wkPdfOverlay(true,{h:'Membuat file Excel…',t:'Mengemas sheet RINGKASAN dan DATA…',pct:100});
+    wkPdfOverlay(true,{h:'Membuat file Excel…',t:'Mengemas sheet LAPORAN (Green Card) dan RINGKASAN…',pct:100});
     rows.forEach(function(r){delete r._r;});
     try{
       RX.zip(RXH.build(model)).then(function(b){
         wkPdfOverlay(false);RXH_BUSY=false;
-        wkDownloadBlob(b,'Resume_Hazard_Report_'+wkSafeName(label)+'_'+wkSafeName(site)+'_'+y+'-'+pad(m+1)+'.xlsx');
+        wkDownloadBlob(b,'GreenCard_Hazard_Report_'+wkSafeName(label)+'_'+wkSafeName(site)+'_'+y+'-'+pad(m+1)+'.xlsx');
         showToast('✅ Excel dibuat: '+rows.length+' laporan'+(useImg?', '+rows.filter(function(r){return r.img;}).length+' dengan foto':'')+' — '+site,'success');rxhQRun();
       }).catch(function(e){wkPdfOverlay(false);RXH_BUSY=false;RXH_Q=[];showToast('❌ Gagal membuat Excel: '+e.message,'error');rxhQRun();});
     }catch(e){wkPdfOverlay(false);RXH_BUSY=false;RXH_Q=[];console.error(e);showToast('❌ Gagal membuat Excel: '+e.message,'error');rxhQRun();}
