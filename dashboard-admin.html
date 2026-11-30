@@ -1594,27 +1594,50 @@ function initFB(){
     var cutoffISO=new Date(Date.now()-35*86400000).toISOString();
     var qRecent=fbdb.ref('reports').orderByChild('timestamp').startAt(cutoffISO);
     qRecent.on('child_added',onAdd,onErr);qRecent.on('child_changed',onChg);qRecent.on('child_removed',onDel);
+    // Tahap B: HANYA riwayat lama (sebelum cutoff) -> tidak lagi mengunduh ulang data terbaru dua kali.
+    var qOld=fbdb.ref('reports').orderByChild('timestamp').endAt(cutoffISO);
     function startFull(){
       if(window.__fullReportsStarted)return;window.__fullReportsStarted=true;
       setFBS(true,'⏳ Data terbaru siap — memuat riwayat lama di latar belakang…');
-      fbdb.ref('reports').on('child_added',onAdd,onErr);
-      fbdb.ref('reports').on('child_changed',onChg);
-      fbdb.ref('reports').on('child_removed',onDel);
-      // Buang laporan cache yang sudah tidak ada di Firebase (dihapus via "Hapus Data Lama"/Console).
-      fbdb.ref('reports').once('value').then(function(snap){
-        var live=snap.val()||{},removed=0;
-        Object.keys(reportsById).forEach(function(id){if(!live[id]){delete reportsById[id];removed++;}});
+      qOld.on('child_added',onAdd,onErr);qOld.on('child_changed',onChg);qOld.on('child_removed',onDel);
+      // Selesai tahap B saat snapshot awal query lama selesai (tanpa unduh ulang seluruh node).
+      qOld.once('value').then(function(){
         FB_INITIAL=false;setFBS(true,'🟢 Firebase ('+FB_CFG.projectId+') — data real-time · '+Object.keys(reportsById).length+' laporan');
-        if(removed)console.log('[INSPECTA] '+removed+' laporan cache lokal dibuang (sudah tidak ada di Firebase)');
         scheduleRefresh();
+        pruneDeleted();
       }).catch(function(e){console.warn('[INSPECTA] Gagal memuat riwayat lama:',e);FB_INITIAL=false;});
     }
+    // Buang laporan cache yang sudah tidak ada di Firebase — cukup daftar KUNCI saja (REST shallow, sangat ringan).
+    function pruneDeleted(){
+      try{
+        fetch(FB_CFG.databaseURL+'/reports.json?shallow=true').then(function(r){return r.ok?r.json():null;}).then(function(keys){
+          if(!keys)return;var removed=0;
+          Object.keys(reportsById).forEach(function(id){if(!keys[id]){delete reportsById[id];removed++;}});
+          if(removed){console.log('[INSPECTA] '+removed+' laporan cache dibuang');scheduleRefresh();}
+        }).catch(function(){});
+      }catch(e){}
+    }
+    // Deteksi aturan index: tanpa ".indexOn":["timestamp"] Firebase mengunduh SELURUH node reports (inilah penyebab lambat).
+    function probeIndex(){
+      try{
+        fetch(FB_CFG.databaseURL+'/reports.json?orderBy=%22timestamp%22&limitToFirst=1&shallow=false&print=silent').then(function(r){
+          if(r.status===400){
+            var b=document.getElementById('idx-warn');if(b)return;
+            b=document.createElement('div');b.id='idx-warn';
+            b.style.cssText='position:fixed;left:0;right:0;top:0;z-index:99999;background:#B91C1C;color:#fff;padding:8px 14px;font:600 12px system-ui;text-align:center;cursor:pointer';
+            b.innerHTML='⚠️ Dashboard lambat: Firebase Rules belum punya index. Buka Firebase Console → Realtime Database → Rules → di dalam "reports" tambahkan  ".indexOn": ["timestamp"]  lalu Publish. (klik untuk tutup)';
+            b.onclick=function(){b.remove();};document.body.appendChild(b);
+          }
+        }).catch(function(){});
+      }catch(e){}
+    }
+    probeIndex();
     qRecent.once('value').then(function(){
       lastRun=0;FB_INITIAL=true;scheduleRefresh();   // render segera setelah data terbaru lengkap
-      setTimeout(startFull,300);
+      setTimeout(startFull,100);
     }).catch(function(e){console.warn('[INSPECTA] Query data terbaru gagal, muat semua:',e);startFull();});
-    // Jaring pengaman: kalau tahap A macet (sinyal buruk), tetap muat semua setelah 8 detik.
-    setTimeout(startFull,8000);
+    // Jaring pengaman: kalau tahap A macet (sinyal buruk), tetap muat riwayat setelah 5 detik.
+    setTimeout(startFull,5000);
     fbdb.ref('checklists').on('value',function(snap){
       var d=snap.val();if(d){try{localStorage.setItem(CK,JSON.stringify(d));}catch(e){console.warn('[INSPECTA] Gagal cache checklists (penyimpanan penuh):',e);}}
     },function(err){console.warn('[INSPECTA] Firebase checklists error:',err);});
