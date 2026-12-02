@@ -1547,7 +1547,7 @@ function initFB(){
     // andal. Perubahan digabung ke array lokal lalu di-debounce sebelum re-render agar
     // saat sinkronisasi awal (ratusan laporan sekaligus) UI tidak macet re-render 1x per item.
     var reportsById=window.RBI={};
-    getReports().forEach(function(r){reportsById[r.id]=normLegacyReport(r);});
+    getAllReports().forEach(function(r){reportsById[r.id]=normLegacyReport(r);});
     // PERF: sebelumnya debounce 250ms yang selalu di-reset tiap laporan masuk → saat ratusan laporan
     // mengalir, render BARU terjadi setelah SEMUA selesai diunduh (dashboard "berhenti di tgl 3").
     // Sekarang THROTTLE: render pertama cepat, lalu paling sering tiap 2 detik selama sinkronisasi awal,
@@ -1596,16 +1596,45 @@ function initFB(){
     qRecent.on('child_added',onAdd,onErr);qRecent.on('child_changed',onChg);qRecent.on('child_removed',onDel);
     // Tahap B: HANYA riwayat lama (sebelum cutoff) -> tidak lagi mengunduh ulang data terbaru dua kali.
     var qOld=fbdb.ref('reports').orderByChild('timestamp').endAt(cutoffISO);
+    var HIST_KEY='k3_hist_full_at';
+    function finishHist(markFull){
+      FB_INITIAL=false;
+      if(markFull){try{localStorage.setItem(HIST_KEY,String(Date.now()));}catch(e){}}
+      setFBS(true,'🟢 Firebase ('+FB_CFG.projectId+') — data real-time · '+Object.keys(reportsById).length+' laporan');
+      scheduleRefresh();
+    }
+    function fullHist(){
+      qOld.on('child_added',onAdd,onErr);qOld.on('child_changed',onChg);qOld.on('child_removed',onDel);
+      qOld.once('value').then(function(){finishHist(true);pruneDeleted();}).catch(function(e){console.warn('[INSPECTA] Gagal memuat riwayat lama:',e);FB_INITIAL=false;});
+    }
+    // INKREMENTAL: riwayat lama sudah ada di cache lokal -> cukup ambil DAFTAR ID (ringan), unduh hanya laporan lama yang belum ada,
+    // dan buang yang sudah dihapus. Unduh penuh riwayat hanya saat pertama kali / seminggu sekali.
+    function incrementalHist(){
+      fetch(FB_CFG.databaseURL+'/reports.json?shallow=true').then(function(r){if(!r.ok)throw new Error('shallow '+r.status);return r.json();}).then(function(keys){
+        keys=keys||{};var removed=0,missing=[];
+        Object.keys(reportsById).forEach(function(id){if(!keys[id]){delete reportsById[id];removed++;}});
+        Object.keys(keys).forEach(function(id){if(!reportsById[id])missing.push(id);});
+        var i=0,active=0;
+        function next(){
+          while(active<6&&i<missing.length){
+            (function(id){active++;
+              fbdb.ref('reports/'+id).once('value').then(function(sn){var r=sn.val();if(r&&r.id)reportsById[r.id]=normLegacyReport(r);}).catch(function(){}).then(function(){active--;next();});
+            })(missing[i++]);
+          }
+          if(i>=missing.length&&active===0)finishHist(false);
+        }
+        if(!missing.length)finishHist(false);else next();
+      }).catch(function(e){console.warn('[INSPECTA] Sinkron inkremental gagal, unduh penuh:',e);fullHist();});
+    }
     function startFull(){
       if(window.__fullReportsStarted)return;window.__fullReportsStarted=true;
-      setFBS(true,'⏳ Data terbaru siap — memuat riwayat lama di latar belakang…');
-      qOld.on('child_added',onAdd,onErr);qOld.on('child_changed',onChg);qOld.on('child_removed',onDel);
-      // Selesai tahap B saat snapshot awal query lama selesai (tanpa unduh ulang seluruh node).
-      qOld.once('value').then(function(){
-        FB_INITIAL=false;setFBS(true,'🟢 Firebase ('+FB_CFG.projectId+') — data real-time · '+Object.keys(reportsById).length+' laporan');
-        scheduleRefresh();
-        pruneDeleted();
-      }).catch(function(e){console.warn('[INSPECTA] Gagal memuat riwayat lama:',e);FB_INITIAL=false;});
+      var cachedOld=0;Object.keys(reportsById).forEach(function(id){if(String(reportsById[id].timestamp||'')<cutoffISO)cachedOld++;});
+      var at=0;try{at=+localStorage.getItem(HIST_KEY)||0;}catch(e){}
+      if(cachedOld>0&&at&&(Date.now()-at)<7*86400000){
+        setFBS(true,'⏳ Menyinkronkan riwayat…');incrementalHist();
+      }else{
+        setFBS(true,'⏳ Pertama kali: memuat seluruh riwayat (hanya sekali, lalu tersimpan)…');fullHist();
+      }
     }
     // Buang laporan cache yang sudah tidak ada di Firebase — cukup daftar KUNCI saja (REST shallow, sangat ringan).
     function pruneDeleted(){
@@ -1828,7 +1857,16 @@ function loadMedia(id,cb){
   var to=setTimeout(function(){if(!done){done=true;cb(null);}},20000);
   fbdb.ref('reportMedia/'+id).once('value').then(function(snap){
     if(done)return;done=true;clearTimeout(to);
-    var m=snap.val()||{};mediaPut(id,m);cb(m);
+    var m=snap.val()||{};
+    if(Object.keys(m).length){mediaPut(id,m);cb(m);return;}
+    // Laporan lama: foto masih tertanam di node reports -> ambil dari sana.
+    fbdb.ref('reports/'+id).once('value').then(function(sn){
+      var r=sn.val()||{},o={};
+      if(r.photos&&r.photos.length)o.photos=r.photos;
+      if(r.extra&&r.extra.ngDetails){var ng={};r.extra.ngDetails.forEach(function(n,i){if(n&&n.photos&&n.photos.length)ng[i]=n.photos;});if(Object.keys(ng).length)o.ng=ng;}
+      if(r.capa){if(r.capa.evBefore)o.evBefore=r.capa.evBefore;if(r.capa.evAfter)o.evAfter=r.capa.evAfter;}
+      mediaPut(id,o);cb(o);
+    }).catch(function(){cb(m);});
   }).catch(function(e){
     if(done)return;done=true;clearTimeout(to);
     console.warn('[INSPECTA] Gagal memuat foto laporan '+id+':',e);cb(null);
